@@ -53,10 +53,7 @@
 	});
 	let ownCount = $derived(looks.filter((l) => !l.builtin).length);
 
-	let dirty = $derived(
-		(picked?.uuid ?? null) !== (config.look?.uuid ?? null) ||
-			(picked != null && Math.abs(amount - (config.look?.amount ?? 1)) > 0.005)
-	);
+	let inUse = $derived(config.look?.uuid ?? null);
 
 	onMount(async () => {
 		looks = await api.listLooks();
@@ -104,8 +101,10 @@
 		if (l) api.lookParams(l.path).then((p) => picked === l && (params = p));
 	});
 
+	// Picking a look uses it right away; there's no separate "apply" step.
 	function pick(l: LookSummary | null) {
 		picked = l;
+		use();
 	}
 
 	async function use() {
@@ -133,7 +132,8 @@
 
 	<section class="side">
 		<div class="card controls">
-			<h3>{picked ? picked.name : 'No look'}</h3>
+			<div class="inuse">{picked ? 'Look in use' : 'No look in use'}</div>
+			<h3>{picked ? picked.name : 'Your style only'}</h3>
 			{#if picked}
 				<p class="muted small source">
 					{picked.builtin ? 'Built into Retoucan' : `From your Lightroom presets · ${picked.group || 'Other'}`}
@@ -146,25 +146,26 @@
 			{/if}
 			<label class="slider">
 				<span>Strength <b>{Math.round(amount * 100)}%</b></span>
-				<input type="range" min="0" max="1" step="0.01" bind:value={amount} disabled={!picked} />
+				<input type="range" min="0" max="1" step="0.01" bind:value={amount} disabled={!picked} onchange={use} />
 			</label>
 			<label class="check"><input type="checkbox" bind:checked={applyStyle} /> Include my style's corrections</label>
 			<label class="check"><input type="checkbox" bind:checked={compare} /> Before / after</label>
-			<button class="btn primary" disabled={!dirty} onclick={use}>
-				{dirty ? 'Use this look' : 'In use'}
-			</button>
+			<p class="muted small saved">Saved as you go. Click another look to switch.</p>
 		</div>
 
 		<input type="search" placeholder="Search looks" bind:value={query} />
 
 		<div class="list">
-			<button class="look" class:on={!picked} onclick={() => pick(null)}>No look</button>
+			<button class="look" class:on={!inUse} onclick={() => pick(null)}>
+				<span>No look (style only)</span>
+				{#if !inUse}<span class="tick">✓ In use</span>{/if}
+			</button>
 			{#if builtin.length}
 				<div class="section">Built into Retoucan</div>
 				{#each builtin as l}
-					<button class="look" class:on={picked?.uuid === l.uuid} onclick={() => pick(l)}>
+					<button class="look" class:on={inUse === l.uuid} onclick={() => pick(l)}>
 						<span>{l.name}</span>
-						{#if l.has_table}<span class="tag">LUT</span>{/if}
+						{#if inUse === l.uuid}<span class="tick">✓ In use</span>{:else if l.has_table}<span class="tag">LUT</span>{/if}
 					</button>
 				{/each}
 			{/if}
@@ -173,9 +174,9 @@
 				{#each groups as [group, items]}
 					<div class="group">{group}</div>
 					{#each items as l}
-						<button class="look" class:on={picked?.uuid === l.uuid} onclick={() => pick(l)}>
+						<button class="look" class:on={inUse === l.uuid} onclick={() => pick(l)}>
 							<span>{l.name}</span>
-							{#if l.has_table}<span class="tag">LUT</span>{/if}
+							{#if inUse === l.uuid}<span class="tick">✓ In use</span>{:else if l.has_table}<span class="tag">LUT</span>{/if}
 						</button>
 					{/each}
 				{/each}
@@ -334,6 +335,22 @@
 	.look.on {
 		background: rgba(255, 138, 31, 0.16);
 		color: var(--beak-2);
+	}
+	.inuse {
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--beak-2);
+		margin-bottom: -8px;
+	}
+	.saved {
+		margin: 0;
+	}
+	.tick {
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--beak-2);
+		white-space: nowrap;
 	}
 	.tag {
 		font-size: 10.5px;

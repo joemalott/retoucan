@@ -86,7 +86,39 @@ pub struct RetouchOption {
 
 #[tauri::command]
 pub fn retouch_options() -> Vec<RetouchOption> {
-    presets::RETOUCH.iter().map(|r| RetouchOption { id: r.id, label: r.label }).collect()
+    presets::RETOUCH
+        .iter()
+        .map(|r| RetouchOption { id: r.id, label: r.label })
+        .chain(engine::SETTING_RETOUCH.iter().map(|(id, label)| RetouchOption { id, label }))
+        .collect()
+}
+
+#[derive(Serialize)]
+pub struct CropPreview {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub plan: crate::crop::CropPlan,
+}
+
+/// The photo plus where Retoucan would crop it, for the Crop screen.
+#[tauri::command]
+pub async fn crop_preview(path: String, crop: crate::crop::CropConfig) -> Res<CropPreview> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let l = raw::load(&PathBuf::from(&path), engine::CROP_EDGE).map_err(err)?;
+        let plan = crate::crop::plan(&l.image, &crop);
+        let shown = raw::shrink(&l.image, 1400);
+        let mut buf = Cursor::new(Vec::new());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 88).encode_image(&shown).map_err(err)?;
+        Ok(CropPreview {
+            url: format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf.into_inner())),
+            width: shown.width(),
+            height: shown.height(),
+            plan,
+        })
+    })
+    .await
+    .map_err(err)?
 }
 
 /// Photos to preview with: the Lightroom selection if there is one,

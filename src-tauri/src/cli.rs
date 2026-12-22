@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::engine::{self, EditOptions};
 
-pub const COMMANDS: &[&str] = &["mcp", "edit-selection", "edit", "train", "install-plugin", "styles", "looks", "status", "doctor", "undo", "cleanup", "check"];
+pub const COMMANDS: &[&str] = &["mcp", "edit-selection", "edit", "train", "install-plugin", "styles", "looks", "status", "doctor", "undo", "cleanup", "check", "render", "crop-plan"];
 
 /// Returns `None` when the arguments aren't a CLI command (launch the UI).
 pub fn run(args: &[String]) -> Option<Result<()>> {
@@ -65,12 +65,27 @@ fn dispatch(cmd: &str, rest: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        "undo" | "cleanup" | "check" => {
+        "undo" | "cleanup" | "check" | "render" => {
             let paths: Vec<PathBuf> = rest.iter().map(PathBuf::from).collect();
             if paths.is_empty() {
                 bail!("usage: retoucan {cmd} <photo>...");
             }
             println!("queued job {}", engine::queue_action(cmd, &paths)?.id);
+            Ok(())
+        }
+        "crop-plan" => {
+            // Dev aid: what straighten / crop would do, without editing.
+            let cfg = engine::load_config().crop;
+            let cfg = crate::crop::CropConfig { straighten: true, ..cfg };
+            for p in rest {
+                match crate::raw::load(Path::new(p), engine::CROP_EDGE) {
+                    Ok(l) => {
+                        let plan = crate::crop::plan(&l.image, &cfg);
+                        println!("{p}\t{}", serde_json::to_string(&plan)?);
+                    }
+                    Err(e) => println!("{p}\terror: {e}"),
+                }
+            }
             Ok(())
         }
         "doctor" => {

@@ -12,7 +12,9 @@
 		type StyleSummary
 	} from '$lib/api';
 
-	type Tab = 'photos' | 'edit' | 'looks' | 'retouch' | 'styles' | 'connect';
+	import { RETOUCH_LABELS, cropSummary } from '$lib/options';
+
+	type Tab = 'photos' | 'edit' | 'looks' | 'retouch' | 'crop' | 'styles' | 'connect';
 	let {
 		config,
 		styles,
@@ -31,14 +33,6 @@
 	} = $props();
 
 	const TEST_COLLECTION = 'Retoucan test batch';
-	const RETOUCH_LABELS: Record<string, string> = {
-		subject: 'Brighten subject',
-		background: 'Darken background',
-		skin: 'Smooth skin',
-		teeth: 'Whiten teeth',
-		eyes: 'Brighten eyes',
-		sky: 'Deepen sky'
-	};
 
 	let targets = $derived(chosen.length ? chosen : lr.selected);
 	let style = $derived(styles.find((s) => s.id === config.style) ?? styles[0]);
@@ -230,6 +224,11 @@
 				<span class="value">
 					{config.retouch.length ? config.retouch.map((r) => RETOUCH_LABELS[r] ?? r).join(', ') : 'None'}
 				</span>
+				<span class="edit">Change</span>
+			</button>
+			<button class="row" onclick={() => go('crop')}>
+				<span class="label">Crop</span>
+				<span class="value">{cropSummary(config.crop)}</span>
 				<span class="edit">Change</span>
 			</button>
 

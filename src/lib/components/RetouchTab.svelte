@@ -1,17 +1,16 @@
 <script lang="ts">
 	import type { Config, StyleSummary } from '$lib/api';
+	import { RETOUCH } from '$lib/options';
 
 	let { config, styles, save }: { config: Config; styles: StyleSummary[]; save: (c: Config) => Promise<void> } =
 		$props();
 
-	const OPTIONS = [
-		{ id: 'subject', label: 'Brighten subject', text: 'Lifts the people in the frame a little so they stand out.' },
-		{ id: 'background', label: 'Darken background', text: 'Pulls the background down slightly to match.' },
-		{ id: 'skin', label: 'Smooth skin', text: 'Softens skin texture on faces without blurring eyes or hair.' },
-		{ id: 'teeth', label: 'Whiten teeth', text: 'Brightens teeth and takes out yellow.' },
-		{ id: 'eyes', label: 'Brighten eyes', text: 'Adds clarity and light to the whites and irises.' },
-		{ id: 'sky', label: 'Deepen sky', text: 'Brings back highlight detail and color in skies.' }
-	];
+	const GROUPS = ['People', 'Scene', 'Lens'] as const;
+	const GROUP_TEXT: Record<string, string> = {
+		People: 'Found by Lightroom on every face and person.',
+		Scene: 'Subject, background and sky.',
+		Lens: 'Plain settings, applied to every photo.'
+	};
 
 	let style = $derived(styles.find((s) => s.id === config.style) ?? styles[0]);
 
@@ -29,22 +28,33 @@
 			or delete any of them in Lightroom's Masking panel.
 		</p>
 	</header>
-	<div class="grid">
-		{#each OPTIONS as o}
-			{@const on = config.retouch.includes(o.id)}
-			{@const learned = style?.retouch_learned.includes(o.id)}
-			<button class="card opt" class:on onclick={() => toggle(o.id)}>
-				<div class="top">
-					<h3>{o.label}</h3>
-					<span class="switch" class:on></span>
-				</div>
-				<p class="muted">{o.text}</p>
-				{#if learned}
-					<span class="pill learned">Uses the amounts from “{style.name}”</span>
-				{/if}
-			</button>
-		{/each}
-	</div>
+	{#each GROUPS as g}
+		{@const items = RETOUCH.filter((o) => o.group === g)}
+		{@const count = items.filter((o) => config.retouch.includes(o.id)).length}
+		<section>
+			<div class="ghead">
+				<h3>{g}</h3>
+				<span class="muted small">{GROUP_TEXT[g]}</span>
+				<span class="count">{count} of {items.length} on</span>
+			</div>
+			<div class="grid">
+				{#each items as o}
+					{@const on = config.retouch.includes(o.id)}
+					{@const learned = style?.retouch_learned.includes(o.id)}
+					<button class="card opt" class:on onclick={() => toggle(o.id)}>
+						<div class="top">
+							<h3>{o.label}</h3>
+							<span class="switch" class:on></span>
+						</div>
+						<p class="muted">{o.text}</p>
+						{#if learned}
+							<span class="pill learned">Uses the amounts from “{style.name}”</span>
+						{/if}
+					</button>
+				{/each}
+			</div>
+		</section>
+	{/each}
 	<p class="muted small">
 		Changes to retouch amounts reach Lightroom the next time it starts.
 	</p>
@@ -63,6 +73,24 @@
 	}
 	header p {
 		max-width: 680px;
+	}
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.ghead {
+		display: flex;
+		align-items: baseline;
+		gap: 12px;
+	}
+	.ghead h3 {
+		font-size: 15px;
+	}
+	.count {
+		margin-left: auto;
+		font-size: 12.5px;
+		color: var(--beak-2);
 	}
 	.grid {
 		display: grid;

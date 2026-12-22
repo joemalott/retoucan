@@ -62,8 +62,11 @@ fn tools() -> Value {
         "style": { "type": "string", "description": "Style id (see list_styles). Omit for the default style." },
         "look_uuid": { "type": "string", "description": "Preset UUID from list_looks, or \"none\". Omit for the default look." },
         "look_amount": { "type": "number", "description": "Look strength 0-1 (default: the saved amount, or 1)." },
-        "retouch": { "type": "array", "items": { "type": "string", "enum": ["subject", "background", "skin", "teeth", "eyes", "sky"] },
-                     "description": "AI-mask retouches to add. Omit for the defaults." }
+        "retouch": { "type": "array", "items": { "type": "string", "enum": ["subject", "background", "skin", "bodyskin", "teeth", "eyes", "lips", "eyebrows", "hair", "sky", "lens"] },
+                     "description": "Retouches to add (AI masks, plus \"lens\" for lens corrections). Omit for the defaults." },
+        "straighten": { "type": "boolean", "description": "Level tilted horizons and verticals. Omit for the default." },
+        "aspect": { "type": "string", "enum": ["original", "4:5", "5:7", "1:1", "16:9"],
+                    "description": "Crop shape; the long side follows each photo. Omit for the default." }
     });
     json!([
         { "name": "status", "description": "Lightroom connection, current selection, and Retoucan's default style, look and retouches.",
@@ -119,7 +122,19 @@ fn edit_options(a: &Value) -> Result<EditOptions> {
         .get("retouch")
         .and_then(Value::as_array)
         .map(|v| v.iter().filter_map(|s| s.as_str().map(String::from)).collect());
-    Ok(EditOptions { style: opt_str(a, "style").map(String::from), look, retouch, collection: None })
+    let straighten = a.get("straighten").and_then(Value::as_bool);
+    let aspect = opt_str(a, "aspect");
+    let crop = (straighten.is_some() || aspect.is_some()).then(|| {
+        let mut c = engine::load_config().crop;
+        if let Some(s) = straighten {
+            c.straighten = s;
+        }
+        if let Some(x) = aspect {
+            c.aspect = x.to_string();
+        }
+        c
+    });
+    Ok(EditOptions { style: opt_str(a, "style").map(String::from), look, retouch, collection: None, crop })
 }
 
 fn target_paths(a: &Value) -> Result<Vec<PathBuf>> {

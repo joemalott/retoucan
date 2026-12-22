@@ -1,7 +1,24 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export type LookChoice = { uuid: string; name: string; path: string; amount: number };
-export type Config = { style: string | null; look: LookChoice | null; retouch: string[] };
+export type CropConfig = {
+	/** Level tilted horizons and verticals. */
+	straighten: boolean;
+	/** "original" or a ratio like "4:5"; the long side follows the photo. */
+	aspect: string;
+	/** Slide an aspect crop toward the people in the photo. */
+	follow_subject: boolean;
+};
+export type Config = { style: string | null; look: LookChoice | null; retouch: string[]; crop: CropConfig };
+export type CropPlan = {
+	tilt: number;
+	confidence: number;
+	angle: number;
+	center: [number, number];
+	size: [number, number];
+	subject: [number, number];
+};
+export type CropPreview = { url: string; width: number; height: number; plan: CropPlan };
 export type StyleSummary = {
 	id: string;
 	name: string;
@@ -78,6 +95,7 @@ export const api = {
 	editSelection: () => invoke<JobStatus>('edit_selection'),
 	jobStatus: (id: string) => invoke<JobStatus>('job_status', { id }),
 	retouchOptions: () => invoke<RetouchOption[]>('retouch_options'),
+	cropPreview: (path: string, crop: CropConfig) => invoke<CropPreview>('crop_preview', { path, crop }),
 	mcpCommand: () => invoke<string>('mcp_command'),
 	catalogPhotos: (catalog: string | null) =>
 		invoke<{ catalog: string; photos: CatalogPhoto[] }>('catalog_photos', { catalog }),

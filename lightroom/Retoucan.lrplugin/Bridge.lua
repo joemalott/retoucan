@@ -181,8 +181,43 @@ end
 -- cleanup: keep the edits, drop the snapshot.
 -- applyDevelopSnapshot/deleteDevelopSnapshot do their own catalog writes and
 -- are silently ignored inside withWriteAccessDo, so they run outside it.
+-- render: save Lightroom's own rendering of each photo (current develop
+-- settings, crop included) as bridge/renders/<file name>.jpg.
+local function renderPhotos(cfg, catalog, paths, size)
+  local dir = LrPathUtils.child(cfg.bridge, 'renders')
+  LrFileUtils.createAllDirectories(dir)
+  local done = 0
+  for _, path in ipairs(paths) do
+    local photo = catalog:findPhotoByPath(path)
+    if photo then
+      local result, finished = nil, false
+      local request = photo:requestJpegThumbnail(size, size, function(jpeg)
+        result = jpeg
+        finished = true
+      end)
+      for _ = 1, 300 do
+        if finished then break end
+        LrTasks.sleep(0.1)
+      end
+      if request and result then
+        local f = io.open(LrPathUtils.child(dir, LrPathUtils.leafName(path) .. '.jpg'), 'wb')
+        if f then
+          f:write(result)
+          f:close()
+          done = done + 1
+        end
+      end
+    end
+  end
+  return done
+end
+
 local function applyAction(job)
   local catalog = LrApplication.activeCatalog()
+  if job.action == 'render' then
+    local done = renderPhotos(Bridge.config(), catalog, job.photos, job.size or 1200)
+    return { applied = done, skipped = #job.photos - done, message = '' }
+  end
   if job.action == 'check' then
     local photos = {}
     for _, path in ipairs(job.photos) do
@@ -203,6 +238,24 @@ local function applyAction(job)
   local title = job.action == 'undo' and 'Retoucan: undoing ' or 'Retoucan: cleaning up '
   local progress = LrProgressScope { title = title .. #job.photos .. ' photos' }
   local undone = {}
+  -- Snapshots merge too: a photo that was never cropped has no crop keys
+  -- in its snapshot, so Retoucan's crop would survive. Reset crop and lens
+  -- corrections first; a snapshot that has its own puts them back.
+  if job.action == 'undo' then
+    LrTasks.pcall(function()
+      catalog:withWriteAccessDo('Retoucan undo crop', function()
+        for _, path in ipairs(job.photos) do
+          local photo = catalog:findPhotoByPath(path)
+          if photo and findSnapshot(photo) then
+            photo:applyDevelopSettings({
+              CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1, CropAngle = 0, HasCrop = false,
+              LensProfileEnable = 0, AutoLateralCA = 0,
+            }, 'Retoucan undo crop')
+          end
+        end
+      end, { timeout = 60 })
+    end)
+  end
   for i, path in ipairs(job.photos) do
     if progress:isCanceled() then break end
     local photo = catalog:findPhotoByPath(path)

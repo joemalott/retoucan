@@ -123,3 +123,11 @@ fn orient(img: DynamicImage, o: u16) -> DynamicImage {
         _ => img,
     }
 }
+
+/// Scale an already-loaded image down so its long edge is `max_edge`.
+pub fn shrink(img: &RgbImage, max_edge: u32) -> RgbImage {
+    if img.width().max(img.height()) <= max_edge {
+        return img.clone();
+    }
+    DynamicImage::ImageRgb8(img.clone()).resize(max_edge, max_edge, FilterType::Triangle).to_rgb8()
+}

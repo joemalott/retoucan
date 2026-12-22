@@ -231,6 +231,35 @@ pub const RETOUCH: &[Retouch] = &[
         defaults: &[("LocalExposure2012", -0.1), ("LocalHighlights2012", -0.2), ("LocalSaturation", 0.05)],
         learn_from: &["Sky"],
     },
+    // Mask IDs below match Lightroom's own Adaptive: Portrait presets.
+    Retouch {
+        id: "bodyskin",
+        label: "Smooth body skin",
+        masks: &[(3, Some(4), "Body Skin")],
+        defaults: &[("LocalTexture", -0.15), ("LocalClarity2012", -0.08)],
+        learn_from: &["Body Skin"],
+    },
+    Retouch {
+        id: "hair",
+        label: "Smooth hair",
+        masks: &[(3, Some(5), "Hair")],
+        defaults: &[("LocalTexture", -0.08), ("LocalClarity2012", -0.1)],
+        learn_from: &["Hair"],
+    },
+    Retouch {
+        id: "lips",
+        label: "Enhance lips",
+        masks: &[(3, Some(6), "Lips")],
+        defaults: &[("LocalSaturation", 0.08), ("LocalTexture", -0.1)],
+        learn_from: &["Lips"],
+    },
+    Retouch {
+        id: "eyebrows",
+        label: "Define eyebrows",
+        masks: &[(3, Some(9), "Eyebrows")],
+        defaults: &[("LocalShadows2012", -0.08), ("LocalBlacks2012", -0.05), ("LocalTexture", 0.05)],
+        learn_from: &["Eyebrows"],
+    },
 ];
 
 /// Average the local adjustments of every mask group whose name matches a
@@ -242,7 +271,16 @@ pub fn learn_retouch(settings: &[&Value]) -> BTreeMap<String, BTreeMap<String, f
         let Some(Value::Array(groups)) = s.get("MaskGroupBasedCorrections") else { continue };
         for g in groups {
             let name = g.get("CorrectionName").and_then(Value::as_str).unwrap_or("");
-            let Some(r) = RETOUCH.iter().find(|r| r.learn_from.iter().any(|l| name.contains(l))) else { continue };
+            // The longest matching name wins, so "Body Skin" goes to body
+            // skin rather than face skin.
+            let Some(r) = RETOUCH
+                .iter()
+                .filter_map(|r| r.learn_from.iter().filter(|l| name.contains(*l)).map(|l| (l.len(), r)).max_by_key(|x| x.0))
+                .max_by_key(|x| x.0)
+                .map(|x| x.1)
+            else {
+                continue;
+            };
             let Some(obj) = g.as_object() else { continue };
             let e = sums.entry(r.id.into()).or_default();
             e.1 += 1;

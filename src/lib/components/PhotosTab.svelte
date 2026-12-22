@@ -2,7 +2,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { api, fileName, type CatalogPhoto, type LightroomState } from '$lib/api';
 
-	type Tab = 'photos' | 'edit' | 'looks' | 'retouch' | 'styles' | 'connect';
+	type Tab = 'photos' | 'edit' | 'looks' | 'retouch' | 'crop' | 'styles' | 'connect';
 	let {
 		lr,
 		chosen = $bindable(),

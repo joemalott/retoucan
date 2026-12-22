@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{catalog, features, presets, raw, style};
+use crate::{catalog, crop, features, presets, raw, style};
 
 pub const APP_ID: &str = "com.joemalott.retoucan";
 
@@ -55,11 +55,18 @@ pub struct Config {
     pub style: Option<String>,
     pub look: Option<LookChoice>,
     pub retouch: Vec<String>,
+    #[serde(default)]
+    pub crop: crop::CropConfig,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { style: None, look: None, retouch: vec!["subject".into(), "background".into(), "skin".into(), "teeth".into()] }
+        Self {
+            style: None,
+            look: None,
+            retouch: vec!["subject".into(), "background".into(), "skin".into(), "teeth".into()],
+            crop: crop::CropConfig::default(),
+        }
     }
 }
 
@@ -253,6 +260,9 @@ pub struct EditOptions {
     /// (used for the test batch).
     #[serde(default)]
     pub collection: Option<String>,
+    /// None = use the saved choice.
+    #[serde(default)]
+    pub crop: Option<crop::CropConfig>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -271,6 +281,7 @@ pub struct Resolved {
     pub look: Option<LookChoice>,
     pub look_params: Option<Map<String, Value>>,
     pub retouch: Vec<String>,
+    pub crop: crop::CropConfig,
 }
 
 pub fn resolve(opts: &EditOptions) -> Result<Resolved> {
@@ -291,24 +302,51 @@ pub fn resolve(opts: &EditOptions) -> Result<Resolved> {
         None => None,
     };
     let retouch = opts.retouch.clone().unwrap_or(cfg.retouch.clone());
-    Ok(Resolved { model, style_id, look, look_params, retouch })
+    let crop = opts.crop.clone().unwrap_or(cfg.crop.clone());
+    Ok(Resolved { model, style_id, look, look_params, retouch, crop })
 }
 
 pub fn predict(paths: &[PathBuf], r: &Resolved) -> Vec<PhotoEdit> {
     paths
         .par_iter()
-        .map(|p| match raw::load(p, 256) {
-            Ok(l) => {
-                let correction = r.model.predict(&features::extract(&l.image, &l.info));
-                let settings = match (&r.look, &r.look_params) {
-                    (Some(look), Some(params)) => presets::blend(&correction, params, look.amount),
-                    _ => correction.clone(),
-                };
-                PhotoEdit { path: p.clone(), settings, correction, error: None }
+        .map(|p| {
+            // Straightening needs more detail than the style model does.
+            let edge = if r.crop.active() { CROP_EDGE } else { 256 };
+            match raw::load(p, edge) {
+                Ok(l) => {
+                    let small = if edge > 256 { raw::shrink(&l.image, 256) } else { l.image.clone() };
+                    let correction = r.model.predict(&features::extract(&small, &l.info));
+                    let mut settings = match (&r.look, &r.look_params) {
+                        (Some(look), Some(params)) => presets::blend(&correction, params, look.amount),
+                        _ => correction.clone(),
+                    };
+                    settings.extend(setting_retouches(&r.retouch));
+                    if r.crop.active() {
+                        let plan = crop::plan(&l.image, &r.crop);
+                        let (w, h) = (l.image.width() as f64, l.image.height() as f64);
+                        settings.extend(crop::settings(&plan, w, h, l.info.orientation));
+                    }
+                    PhotoEdit { path: p.clone(), settings, correction, error: None }
+                }
+                Err(e) => PhotoEdit { path: p.clone(), settings: Map::new(), correction: Map::new(), error: Some(e.to_string()) },
             }
-            Err(e) => PhotoEdit { path: p.clone(), settings: Map::new(), correction: Map::new(), error: Some(e.to_string()) },
         })
         .collect()
+}
+
+/// Long edge used to find tilt and subject.
+pub const CROP_EDGE: u32 = 1024;
+
+/// Retouches that are plain develop settings rather than AI-mask presets.
+pub const SETTING_RETOUCH: &[(&str, &str)] = &[("lens", "Lens corrections")];
+
+fn setting_retouches(ids: &[String]) -> Map<String, Value> {
+    let mut m = Map::new();
+    if ids.iter().any(|i| i == "lens") {
+        m.insert("LensProfileEnable".into(), Value::from(1));
+        m.insert("AutoLateralCA".into(), Value::from(1));
+    }
+    m
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -411,7 +449,7 @@ pub fn edit(paths: &[PathBuf], opts: &EditOptions) -> Result<(JobStatus, Vec<Pho
 /// snapshot), "cleanup" (keep the edits, drop the snapshot) or "check"
 /// (re-run mask detection, drop masks that found nothing).
 pub fn queue_action(action: &str, paths: &[PathBuf]) -> Result<JobStatus> {
-    if !matches!(action, "undo" | "cleanup" | "check") {
+    if !matches!(action, "undo" | "cleanup" | "check" | "render") {
         bail!("unknown action {action}");
     }
     let id = format!("{}", SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis());

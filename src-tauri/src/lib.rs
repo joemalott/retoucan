@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod crop;
 pub mod cli;
 pub mod commands;
 pub mod engine;
@@ -41,6 +42,7 @@ pub fn run() {
             commands::thumbnail,
             commands::edit_photos,
             commands::photo_action,
+            commands::crop_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
